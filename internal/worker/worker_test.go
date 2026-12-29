@@ -43,10 +43,11 @@ func testCanonicalRef() string {
 
 func shortRuntimeBase(t *testing.T) string {
 	t.Helper()
+	base := "/tmp"
 	if goruntime.GOOS == "windows" {
-		return t.TempDir()
+		base = ""
 	}
-	dir, err := os.MkdirTemp("/tmp", "ch-w-")
+	dir, err := os.MkdirTemp(base, "ch-")
 	if err != nil {
 		t.Fatalf("create short runtime temp dir: %v", err)
 	}

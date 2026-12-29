@@ -95,16 +95,19 @@ func credCmdForToken(token string) []string {
 
 func shortRuntimeBase(t *testing.T) string {
 	t.Helper()
+	base := "/tmp"
 	if goruntime.GOOS == "windows" {
-		return t.TempDir()
+		base = ""
 	}
-	dir, err := os.MkdirTemp("/tmp", "ch-e2e-")
+	dir, err := os.MkdirTemp(base, "ch-")
 	if err != nil {
 		t.Fatalf("create short runtime base: %v", err)
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
-		_ = os.RemoveAll(dir)
-		t.Fatalf("chmod short runtime base: %v", err)
+	if goruntime.GOOS != "windows" {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			_ = os.RemoveAll(dir)
+			t.Fatalf("chmod short runtime base: %v", err)
+		}
 	}
 	t.Cleanup(func() {
 		_ = os.RemoveAll(dir)

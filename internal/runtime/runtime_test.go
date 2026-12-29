@@ -1593,6 +1593,7 @@ func TestStorageByteSizeAndExt4Validation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	markSparseForTest(t, f)
 	if err := f.Close(); err != nil {
 		t.Fatal(err)
 	}

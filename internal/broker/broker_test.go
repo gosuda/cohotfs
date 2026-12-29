@@ -172,10 +172,11 @@ func helperCmdArgs(mode string, extra ...string) []string {
 
 func shortTestRuntimeDir(t *testing.T) string {
 	t.Helper()
+	base := "/tmp"
 	if runtime.GOOS == "windows" {
-		return t.TempDir()
+		base = ""
 	}
-	dir, err := os.MkdirTemp("/tmp", "ch-b-")
+	dir, err := os.MkdirTemp(base, "ch-")
 	if err != nil {
 		t.Fatalf("create short temp dir: %v", err)
 	}

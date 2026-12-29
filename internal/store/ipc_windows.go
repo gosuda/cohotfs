@@ -44,11 +44,18 @@ func ListenLocalIPC(addr string) (net.Listener, error) {
 	cfg := &winio.PipeConfig{
 		SecurityDescriptor: formatOwnerPipeSDDL(userInfo.userSIDStr, userInfo.ownerSIDStr),
 	}
-	ln, err := winio.ListenPipe(addr, cfg)
-	if err != nil {
-		return nil, fmt.Errorf("listen named pipe %q: %w", addr, err)
+	var ln net.Listener
+	for attempt := 0; attempt < 10; attempt++ {
+		ln, err = winio.ListenPipe(addr, cfg)
+		if err == nil {
+			return ln, nil
+		}
+		if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
-	return ln, nil
+	return nil, fmt.Errorf("listen named pipe %q: %w", addr, err)
 }
 
 func waitNamedPipe(pathUTF16 *uint16, timeoutMs uint32) error {

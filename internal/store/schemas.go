@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/gosuda/cohotfs/internal/policy"
@@ -353,6 +354,7 @@ func HTTPClientForIPC(addr string, timeout time.Duration) *http.Client {
 			return DialLocalIPC(ctx, addr)
 		},
 		DisableCompression: true,
+		DisableKeepAlives:  runtime.GOOS == "windows",
 		ForceAttemptHTTP2:  false,
 		MaxIdleConns:       4,
 		IdleConnTimeout:    30 * time.Second,
