@@ -75,9 +75,10 @@ func ResolvePathsWithBase(homeDir, runtimeBase string) (*Paths, error) {
 	if err != nil {
 		return nil, err
 	}
+	pipeNS := pipeNamespaceForBase(runtimeBase, sidHash)
 
 	configDir, stateDir, dataDir, cacheDir := resolvePlatformDirs(homeDir)
-	brokerAddr, err := brokerAddrForBase(runtimeBase, sidHash)
+	brokerAddr, err := brokerAddrForBase(runtimeBase, pipeNS)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +94,7 @@ func ResolvePathsWithBase(homeDir, runtimeBase string) (*Paths, error) {
 		VolumesDir:     filepath.Join(dataDir, "volumes"),
 		LayersDir:      filepath.Join(cacheDir, "gvx-layers"),
 		BrokerAddr:     brokerAddr,
-		winSIDHash:     sidHash,
+		winSIDHash:     pipeNS,
 	}, nil
 }
 

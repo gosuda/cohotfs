@@ -98,6 +98,10 @@ func uplinkIPCAddrPlatform(rtDir, _, _ string) string {
 	return filepath.Join(rtDir, "uplink.sock")
 }
 
+func pipeNamespaceForBase(_, sidHash string) string {
+	return sidHash
+}
+
 func maxSocketPathLen() int {
 	return MaxUnixSocketPath
 }

@@ -150,6 +150,25 @@ func defaultRuntimeBaseDir(homeDir string) (string, error) {
 	return filepath.Join(filepath.Clean(localAppData), "cohotfs", "run"), nil
 }
 
+// pipeNamespaceForBase keeps the canonical user SID hash for the default user
+// runtime directory (so elevated and non-elevated shells share the same broker
+// pipe) while isolating non-default runtime bases (such as parallel test runs)
+// into distinct deterministic pipe namespaces.
+func pipeNamespaceForBase(runtimeBase, sidHash string) string {
+	if sidHash == "" || runtimeBase == "" {
+		return sidHash
+	}
+	cleanRT := filepath.Clean(runtimeBase)
+	if home, err := os.UserHomeDir(); err == nil {
+		if defRT, derr := defaultRuntimeBaseDir(home); derr == nil &&
+			strings.EqualFold(cleanRT, filepath.Clean(defRT)) {
+			return sidHash
+		}
+	}
+	sum := sha256.Sum256([]byte(sidHash + "\x00" + strings.ToLower(cleanRT)))
+	return hex.EncodeToString(sum[:8])
+}
+
 func brokerAddrForBase(_, sidHash string) (string, error) {
 	if sidHash == "" {
 		return "", errors.New("windows user SID hash is empty")
