@@ -1,18 +1,30 @@
-.PHONY: all build test vet clean
+GO ?= go
+SHIM_DIR := internal/shim/embed
+SHIM_AMD64 := $(SHIM_DIR)/cohotfs-shim-linux-amd64
+SHIM_ARM64 := $(SHIM_DIR)/cohotfs-shim-linux-arm64
+
+.PHONY: all build-shim build build-dev test test-race vet clean
 
 all: build
 
-build:
-	go build ./cmd/cohotfs ./cmd/cohotfs-agent
+build-shim:
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -o $(SHIM_AMD64) ./cmd/cohotfs-shim
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -o $(SHIM_ARM64) ./cmd/cohotfs-shim
 
-windows-bridge:
-	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/cohotfs-windows-bridge
+build: build-shim
+	$(GO) build -tags embed_shim -o cohotfs ./cmd/cohotfs
+
+build-dev:
+	$(GO) build -o cohotfs ./cmd/cohotfs
 
 test:
-	go test ./...
+	$(GO) test ./...
+
+test-race:
+	$(GO) test -race ./...
 
 vet:
-	go vet ./...
+	$(GO) vet ./...
 
 clean:
-	go clean ./...
+	rm -f cohotfs cohotfs.exe cohotfs-shim $(SHIM_AMD64) $(SHIM_ARM64)

@@ -1,6 +1,3 @@
-# If you prefer the allow list template instead of the deny list, see community template:
-# https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
-#
 # Binaries for programs and plugins
 *.exe
 *.exe~
@@ -10,31 +7,23 @@
 
 # Repository-root command binaries
 /cohotfs
-/cohotfs-agent
-/cohotfs-windows-bridge
+/cohotfs-shim
 
-# Test binary, built with `go test -c`
+# Embedded Linux shim binaries (built at package time)
+internal/shim/embed/cohotfs-shim-linux-amd64
+internal/shim/embed/cohotfs-shim-linux-arm64
+
+# Test binaries and coverage artifacts
 *.test
-
-# Code coverage profiles and other test artifacts
 *.out
 coverage.*
 *.coverprofile
 profile.cov
 
-# Dependency directories (remove the comment below to include it)
-# vendor/
-
 # Go workspace file
 go.work
 go.work.sum
 
-# env file
+# Environment and local policy
 .env
-
-# Editor/IDE
-# .idea/
-# .vscode/
-
-# Cohotfs machine-local project policy
 /.cohotfs/
