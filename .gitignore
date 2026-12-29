@@ -5,9 +5,11 @@
 *.so
 *.dylib
 
-# Repository-root command binaries
+# Repository-root command binaries and release staging
 /cohotfs
 /cohotfs-shim
+/dist/
+/stage/
 
 # Embedded Linux shim binaries (built at package time)
 internal/shim/embed/cohotfs-shim-linux-amd64

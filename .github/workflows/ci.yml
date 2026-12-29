@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions: {}
 
 jobs:
@@ -15,7 +19,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -38,7 +42,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -48,18 +52,19 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Build Linux shims
+      - name: Build Linux shims and verify embed extraction
         shell: bash
         run: |
           set -euo pipefail
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o internal/shim/embed/cohotfs-shim-linux-amd64 ./cmd/cohotfs-shim
           CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o internal/shim/embed/cohotfs-shim-linux-arm64 ./cmd/cohotfs-shim
+          go test -tags embed_shim -race ./internal/shim/embed/...
 
       - name: Cross-compile cohotfs
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist
+          mkdir -p "${RUNNER_TEMP}/dist"
           for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64 windows/arm64; do
             goos="${target%/*}"
             goarch="${target#*/}"
@@ -68,7 +73,7 @@ jobs:
               ext=".exe"
             fi
             CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
-              go build -tags embed_shim -o "dist/cohotfs-${goos}-${goarch}${ext}" ./cmd/cohotfs
+              go build -tags embed_shim -o "${RUNNER_TEMP}/dist/cohotfs-${goos}-${goarch}${ext}" ./cmd/cohotfs
           done
 
   windows-test:
@@ -78,7 +83,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

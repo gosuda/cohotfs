@@ -1,0 +1,207 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.validate.outputs.tag }}
+    steps:
+      - name: Validate release tag ref
+        id: validate
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "${REF_TYPE}" != "tag" ]]; then
+            echo "release workflow must run directly on a tag ref (e.g. gh workflow run release.yml --ref v2.0.0)" >&2
+            exit 1
+          fi
+          if [[ ! "${REF_NAME}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "invalid release tag: ${REF_NAME}" >&2
+            exit 1
+          fi
+          printf 'tag=%s\n' "${REF_NAME}" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet and race test
+        run: |
+          go vet ./...
+          go test -race ./...
+
+  verify-windows:
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test on Windows
+        run: go test ./...
+
+  release:
+    needs: [prepare, verify, verify-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build static Linux cohotfs-shim binaries and test embed extraction
+        shell: bash
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w" -o internal/shim/embed/cohotfs-shim-linux-amd64 ./cmd/cohotfs-shim
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags="-s -w" -o internal/shim/embed/cohotfs-shim-linux-arm64 ./cmd/cohotfs-shim
+          go test -tags embed_shim -race ./internal/shim/embed/...
+
+      - name: Build and package multi-platform cohotfs binaries
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          STAGE_DIR="${RUNNER_TEMP}/cohotfs-stage"
+          DIST_DIR="${RUNNER_TEMP}/cohotfs-dist"
+          rm -rf "${STAGE_DIR}" "${DIST_DIR}"
+          mkdir -p "${STAGE_DIR}" "${DIST_DIR}"
+
+          LDFLAGS="-s -w -X github.com/gosuda/cohotfs/internal/cli.Version=${RELEASE_TAG}"
+          for target in linux/amd64 linux/arm64 darwin/arm64 windows/amd64 windows/arm64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            ext=""
+            if [[ "${goos}" == "windows" ]]; then
+              ext=".exe"
+            fi
+            pkg_name="cohotfs-${RELEASE_TAG}-${goos}-${goarch}"
+            pkg_dir="${STAGE_DIR}/${pkg_name}"
+            mkdir -p "${pkg_dir}"
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
+              go build -tags embed_shim -ldflags="${LDFLAGS}" -o "${pkg_dir}/cohotfs${ext}" ./cmd/cohotfs
+            cp LICENSE README.md "${pkg_dir}/"
+            if [[ "${goos}" == "windows" ]]; then
+              (cd "${STAGE_DIR}" && zip -qr "${DIST_DIR}/${pkg_name}.zip" "${pkg_name}")
+            else
+              tar -C "${STAGE_DIR}" -czf "${DIST_DIR}/${pkg_name}.tar.gz" "${pkg_name}"
+            fi
+          done
+
+          # Smoke-check version stamping on the native linux/amd64 binary before packaging checksums.
+          ACTUAL_VER="$("${STAGE_DIR}/cohotfs-${RELEASE_TAG}-linux-amd64/cohotfs" version)"
+          echo "built binary version output: ${ACTUAL_VER}"
+          if [[ "${ACTUAL_VER}" != *"${RELEASE_TAG}"* ]]; then
+            echo "version stamp mismatch: expected ${RELEASE_TAG}, got ${ACTUAL_VER}" >&2
+            exit 1
+          fi
+
+          (
+            cd "${DIST_DIR}"
+            LC_ALL=C sha256sum cohotfs-*.tar.gz cohotfs-*.zip > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+          rm -rf dist
+          mv "${DIST_DIR}" dist
+          ls -lh dist/
+
+      - name: Generate SLSA v1 build provenance attestation
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/cohotfs-*.tar.gz
+            dist/cohotfs-*.zip
+            dist/SHA256SUMS
+
+      - name: Verify offline Sigstore bundle and publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${BUNDLE_PATH}" || ! -f "${BUNDLE_PATH}" ]]; then
+            echo "SLSA attestation bundle missing at ${BUNDLE_PATH}" >&2
+            exit 1
+          fi
+          BUNDLE_OUT="dist/cohotfs-${RELEASE_TAG}.sigstore.json"
+          cp "${BUNDLE_PATH}" "${BUNDLE_OUT}"
+          python3 -c '
+          import json, sys
+          doc = json.load(open(sys.argv[1]))
+          assert isinstance(doc, dict) and "mediaType" in doc and "dsseEnvelope" in doc, "invalid sigstore bundle structure"
+          ' "${BUNDLE_OUT}"
+
+          gh attestation verify dist/SHA256SUMS \
+            --bundle "${BUNDLE_OUT}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --signer-workflow "${GITHUB_REPOSITORY}/.github/workflows/release.yml"
+
+          args=(
+            release create "${RELEASE_TAG}"
+            --repo "${GITHUB_REPOSITORY}"
+            --verify-tag
+            --title "cohotfs ${RELEASE_TAG}"
+            --generate-notes
+          )
+          if [[ "${RELEASE_TAG}" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh "${args[@]}" dist/cohotfs-*.tar.gz dist/cohotfs-*.zip dist/SHA256SUMS "${BUNDLE_OUT}"
