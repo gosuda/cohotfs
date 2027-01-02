@@ -405,7 +405,7 @@ func BuildRemotePortForwardHelperSSHArgs(tc policy.TargetConfig, ctrlSock string
 		args = append(args, "--rungvx", formatRemoteShellArg(remoteRungvx))
 	}
 	for _, m := range mappings {
-		if m.RemoteEphemeral < 1 || m.RemoteEphemeral > 65535 {
+		if m.RemoteEphemeral < 0 || m.RemoteEphemeral > 65535 {
 			return nil, fmt.Errorf("invalid remote ephemeral port %d", m.RemoteEphemeral)
 		}
 		if m.Spec.GuestPort < 1 || m.Spec.GuestPort > 65535 {
@@ -529,9 +529,13 @@ func ParsePortForwardSpec(raw string) (PortForwardSpec, error) {
 		}
 	}
 
-	localPort, err := parseTCPPort(localStr)
-	if err != nil {
-		return PortForwardSpec{}, fmt.Errorf("invalid local port in %q: %w", raw, err)
+	var localPort int
+	if localStr != "0" {
+		var err error
+		localPort, err = parseTCPPort(localStr)
+		if err != nil {
+			return PortForwardSpec{}, fmt.Errorf("invalid local port in %q: %w", raw, err)
+		}
 	}
 	guestPort, err := parseTCPPort(guestStr)
 	if err != nil {

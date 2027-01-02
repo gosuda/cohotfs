@@ -49,6 +49,26 @@ cohotfs shell api
 
 Workspace names and target hosts are stored in a local index, so `shell`, `exec`, `port-forward`, `status`, `stop`, and `rm` only need the name.
 
+## Port forwarding
+
+```sh
+cohotfs port-forward api 0:3000 127.0.0.1:0:8080 --json
+```
+
+Use local port `0` to let the OS choose an available port. The default bind
+address is `127.0.0.1`. Guest ports must be 1–65535. After all listeners
+bind, `--json` writes one line per mapping in argument order, for example:
+
+```json
+{"host":"127.0.0.1","port":49152,"guest_port":3000}
+{"host":"127.0.0.1","port":49153,"guest_port":8080}
+```
+
+These are caller-side endpoints, not application health checks. Keep the
+command running; Ctrl+C releases the forwards without stopping the workspace.
+Remote targets need an updated cohotfs on both ends and SSH TCP forwarding
+permission. Dynamic or JSON forwards use `ssh -W` per incoming connection.
+
 ## Auth modes
 
 | Mode | Flag | Local broker | Network |

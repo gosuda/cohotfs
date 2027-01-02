@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
@@ -142,7 +143,8 @@ func (a *appContext) runWorkspaceExec(ctx context.Context, wsRef, workdir string
 }
 
 func (a *appContext) newPortForwardCmd() *cobra.Command {
-	return &cobra.Command{
+	var jsonOutput bool
+	cmd := &cobra.Command{
 		Use:   "port-forward <name> <spec...>",
 		Short: "Forward one or more local TCP ports to a running workspace",
 		Args:  cobra.MinimumNArgs(2),
@@ -158,6 +160,7 @@ func (a *appContext) newPortForwardCmd() *cobra.Command {
 			}
 
 			rawSpecs := args[1:]
+			dynamic := false
 			parsedSpecs := make([]PortForwardSpec, 0, len(rawSpecs))
 			localSpecs := make([]string, 0, len(rawSpecs))
 			for _, raw := range rawSpecs {
@@ -166,6 +169,7 @@ func (a *appContext) newPortForwardCmd() *cobra.Command {
 					return perr
 				}
 				parsedSpecs = append(parsedSpecs, sp)
+				dynamic = dynamic || sp.LocalPort == 0
 				localSpecs = append(localSpecs, sp.LocalSpec())
 			}
 
@@ -187,10 +191,30 @@ func (a *appContext) newPortForwardCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				if jsonOutput {
+					return a.forwardBindings(ctx, parsedSpecs, true, nil, func(ctx context.Context) *exec.Cmd {
+						return exec.CommandContext(ctx, rungvxBin, append([]string{pfArgs[0], "--format=json"}, pfArgs[1:]...)...)
+					})
+				}
 				return a.execLocal(ctx, rungvxBin, pfArgs, nil, a.stdout, a.stderr)
 			}
 
+			if dynamic || jsonOutput {
+				mappings := make([]PortForwardMapping, len(parsedSpecs))
+				for i, sp := range parsedSpecs {
+					mappings[i].Spec = sp
+				}
+				args, err := BuildRemotePortForwardHelperSSHArgs(tc, path.Join(nodeMeta.Meta.RuntimeDir, "ctrl.sock"), mappings)
+				if err != nil {
+					return err
+				}
+				return a.forwardBindings(ctx, parsedSpecs, jsonOutput, &tc, func(ctx context.Context) *exec.Cmd {
+					return a.ssh.command(ctx, args)
+				})
+			}
 			return a.ssh.RemotePortForward(ctx, tc, paths, entry.WSID, nodeMeta.Meta.RuntimeDir, parsedSpecs, a.stdout, a.stderr)
 		},
 	}
+	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Print one JSON endpoint per mapping after all listeners bind (use 0:guest for an ephemeral port)")
+	return cmd
 }
