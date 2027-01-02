@@ -413,6 +413,17 @@ func (a *appContext) runWorkerPortForward(ctx context.Context, explicitRungvx, c
 		return fmt.Errorf("worker port-forward: %w", err)
 	}
 
+	// New clients request all ephemeral bindings and consume rungvx's
+	// complete endpoint array. Older clients expect a single ready flag.
+	if probePorts[0] == 0 {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go func() {
+			_, _ = io.Copy(io.Discard, a.stdin)
+			cancel()
+		}()
+		return a.execLocal(ctx, rungvxBin, append([]string{pfArgs[0], "--format=json"}, pfArgs[1:]...), nil, a.stdout, a.stderr)
+	}
 	proc := exec.Command(rungvxBin, pfArgs...)
 	proc.Stdin = nil
 	proc.Stdout = io.Discard
